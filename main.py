@@ -82,11 +82,13 @@ def _encode_long_runs(letters, chunks, runs):
     # A run of 257+ letters can have a low length byte below 9 (e.g. 257
     # letters -> length-1 = 256 -> low byte 0 -> digit '1'); force the
     # placeholder wherever any higher length byte is nonzero.
-    higher = raw[1::4].translate(_NONZERO_TO_ONE)
-    for plane in (raw[2::4], raw[3::4]):
-        higher = bytes(a | b for a, b in zip(higher, plane.translate(_NONZERO_TO_ONE)))
-    if 1 in higher:
-        higher_int = int.from_bytes(higher, "little")
+    # OR the three higher length planes together as big integers (C-level)
+    # rather than byte by byte in Python: with many short runs plus one
+    # long run this loop over every run dominated the fallback's cost.
+    higher_int = 0
+    for plane in (raw[1::4], raw[2::4], raw[3::4]):
+        higher_int |= int.from_bytes(plane.translate(_NONZERO_TO_ONE), "little")
+    if higher_int:
         high = higher_int << 7
         keep = high | (high - higher_int)
         digits = bytearray(
